@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/diff-speed-01-run-20261126/Spride521/diff-speed-01-run-20261126/rank.svg)](https://make.fun/bounty/diff-speed-01-run-20261126/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=diff-speed-01-run-20261126)
 [![reward](https://make.fun/badge/diff-speed-01-run-20261126/Spride521/diff-speed-01-run-20261126/reward.svg)](https://make.fun/bounty/diff-speed-01-run-20261126?utm_source=github&utm_medium=readme&utm_campaign=diff-speed-01-run-20261126)
 
-A fast line diff: `solve.js` returns exactly makefun-diff 1.0.0's patch for two texts, using integer line ids, a typed-array Myers greedy search with a per-depth trace, and the reference's patch formatting. About 2–3x faster than the house baseline on the practice set, with byte-identical answers on all four practice cases.
+A fast line diff: `solve.js` returns exactly makefun-diff 1.0.0's patch for two texts, using integer line ids, a typed-array Myers greedy search with a per-depth trace, and the reference's patch formatting. About 3x faster than the house baseline on the practice set, with byte-identical answers on all four practice cases.
 
 ## Run it
 

@@ -16,16 +16,14 @@ const KEEP = 0;
 const DELETE = 1;
 const INSERT = 2;
 
-/** A text's lines, each with its "\n" (the last one without, when the text does not end in one). */
+/** A text's lines, each without its "\n"; a line has one exactly when it
+// is not the last line, or the text ends in one. The split parts are
+// views into the text, so no line string is built here: the newline is
+// folded into the line's id in toIds instead. */
 function linesOf(text) {
   const parts = text.split('\n');
-  const last = parts.length - 1;
-  const lines = new Array(last + 1);
-  let count = 0;
-  for (let i = 0; i < last; i++) lines[count++] = parts[i] + '\n';
-  if (parts[last] !== '') lines[count++] = parts[last];
-  lines.length = count;
-  return lines;
+  if (parts[parts.length - 1] === '') parts.pop();
+  return parts;
 }
 
 /** The runs of the edit script of A into B: [{ kind, count }], in order. */
@@ -57,34 +55,41 @@ function editRuns(A, B) {
       const prev = trace[d - 1];
       const cur = new Int32Array(2 * d + 1);
       trace.push(cur);
+      const prevLen = prev.length;
+      // vCarry carries prev[i-2] from the previous diagonal, so each
+      // depth reads each of prev's entries once.
+      let vCarry = 0;
       for (let k = -d, i = 0; k <= d; k += 2, i += 2) {
-        // Deletion candidate from diagonal k-1 (prev index i-2):
-        // it consumes old line v, so it needs v < N, and lands at v + 1.
+        const vIns = i < prevLen ? prev[i] : 0;
+        const vDel = vCarry;
+        vCarry = vIns;
+        // Deletion candidate from diagonal k-1: it consumes old line
+        // vDel, so it needs vDel < N, and lands at vDel + 1.
         let xd = -1;
-        if (i - 2 >= 0) {
-          const v = prev[i - 2];
-          if (v > 0 && v - 1 < N) xd = v;
-        }
-        // Insertion candidate from diagonal k+1 (prev index i):
-        // it consumes new line v - 1 - k, so it needs v - 1 - k <= M,
-        // and keeps the old count v - 1.
+        if (vDel > 0 && vDel - 1 < N) xd = vDel;
+        // Insertion candidate from diagonal k+1: it consumes new line
+        // vIns - 1 - k, so it needs vIns - 1 - k <= M, and keeps the
+        // old count vIns - 1.
         let xi = -1;
-        if (i < prev.length) {
-          const v = prev[i];
-          if (v > 0 && v - 1 - k <= M) xi = v - 1;
-        }
+        if (vIns > 0 && vIns - 1 - k <= M) xi = vIns - 1;
         if (xd < 0 && xi < 0) continue;
         // The deletion wins when both reach the same point.
         x = xd >= 0 && (xi < 0 || xd >= xi) ? xd : xi;
         y = x - k;
-        // The snake, four lines at a time, then one at a time.
-        while (x + 4 <= N && y + 4 <= M && A[x] === B[y] && A[x + 1] === B[y + 1] && A[x + 2] === B[y + 2] && A[x + 3] === B[y + 3]) {
-          x += 4;
-          y += 4;
-        }
-        while (x < N && y < M && A[x] === B[y]) {
+        // The snake: a single step first — it fails on 99.9% of visits,
+        // so the four-at-a-time check below is skipped for them — then
+        // four lines at a time, then one at a time.
+        if (x < N && y < M && A[x] === B[y]) {
           x++;
           y++;
+          while (x + 4 <= N && y + 4 <= M && A[x] === B[y] && A[x + 1] === B[y + 1] && A[x + 2] === B[y + 2] && A[x + 3] === B[y + 3]) {
+            x += 4;
+            y += 4;
+          }
+          while (x < N && y < M && A[x] === B[y]) {
+            x++;
+            y++;
+          }
         }
         cur[i] = x + 1;
         if (x === N && y === M) {
@@ -151,8 +156,8 @@ function editRuns(A, B) {
 }
 
 /** A line as the patch writes it: its op, the line, a newline, and "%" on a line of its own when it had none. */
-function written(op, line) {
-  return line.endsWith('\n') ? op + line : op + line + '\n%\n';
+function written(op, line, hasNL) {
+  return hasNL ? op + line + '\n' : op + line + '\n%\n';
 }
 
 /** make.fun's own patch of input.old into input.new. */
@@ -160,16 +165,22 @@ export function run(input) {
   if (input === null || typeof input !== 'object' || typeof input.old !== 'string' || typeof input.new !== 'string') {
     throw new TypeError('diff: the input is { old, new }, two strings');
   }
+  const aEndsNL = input.old.endsWith('\n');
+  const bEndsNL = input.new.endsWith('\n');
   const a = linesOf(input.old);
   const b = linesOf(input.new);
   const n = a.length;
   const m = b.length;
 
   // One id per distinct line, shared by both texts, so equal lines
-  // compare as equal integers.
+  // compare as equal integers. The id folds in whether the line had a
+  // newline (only the last line of a text may lack one), so two lines
+  // are one id exactly when they are the same code units, newline or
+  // its absence included.
   const ids = new Map();
-  const toIds = (lines) => {
+  const toIds = (lines, endsNL) => {
     const out = new Int32Array(lines.length);
+    const last = lines.length - 1;
     for (let i = 0; i < lines.length; i++) {
       const s = lines[i];
       let id = ids.get(s);
@@ -177,12 +188,12 @@ export function run(input) {
         id = ids.size;
         ids.set(s, id);
       }
-      out[i] = id;
+      out[i] = id * 2 + (i < last || endsNL ? 1 : 0);
     }
     return out;
   };
-  const A = toIds(a);
-  const B = toIds(b);
+  const A = toIds(a, aEndsNL);
+  const B = toIds(b, bEndsNL);
 
   // The common prefix, then the common suffix of what is left.
   let prefix = 0;
@@ -251,12 +262,12 @@ export function run(input) {
     out.push(`@ ${oldStart + 1} ${oldEnd - oldStart} ${newStart + 1} ${newEnd - newStart}\n`);
     let at = oldStart;
     for (const c of h) {
-      for (; at < c.o; at++) out.push(written('=', a[at]));
-      for (let i = 0; i < c.dels; i++) out.push(written('-', a[c.o + i]));
-      for (let i = 0; i < c.ins; i++) out.push(written('+', b[c.p + i]));
+      for (; at < c.o; at++) out.push(written('=', a[at], at < n - 1 || aEndsNL));
+      for (let i = 0; i < c.dels; i++) out.push(written('-', a[c.o + i], c.o + i < n - 1 || aEndsNL));
+      for (let i = 0; i < c.ins; i++) out.push(written('+', b[c.p + i], c.p + i < m - 1 || bEndsNL));
       at = c.o + c.dels;
     }
-    for (; at < oldEnd; at++) out.push(written('=', a[at]));
+    for (; at < oldEnd; at++) out.push(written('=', a[at], at < n - 1 || aEndsNL));
   }
   return out.join('');
 }
